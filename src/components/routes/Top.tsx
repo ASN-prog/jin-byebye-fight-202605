@@ -9,7 +9,7 @@ export const Top = () => {
     return (
         <>
             <Stack mt={"30%"}>
-                <img src="../../image/byebye_fight_logo.png"></img>
+                <img src="/images/byebye_fight_logo.png"></img>
                 <Text fz={20} ta={"center"} c={"#3F88C5"} fw={"bold"}>仁さんの回答を当てろ！</Text>
                 <Text fz={20} ta={"center"} c={"#3F88C5"} fw={"bold"}>送別会シンクロテスト</Text>
                 {!loading && <React.Fragment>
