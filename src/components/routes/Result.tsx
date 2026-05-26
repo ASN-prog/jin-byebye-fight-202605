@@ -12,92 +12,91 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useResultAnswersGet } from "../../hooks/supabase/useResultAnswersGet";
 import { useUserContext } from "../contexts/useUserserContext";
 
+type RankingItem = {
+    rank: number;
+    displayNames: string[];
+    matchedCount: number;
+};
+
 export const Result = () => {
     const { answers = [] } = useResultAnswersGet();
     const { user } = useUserContext();
+
+    const [step, setStep] = useState(0);
     const [firstPlaceText, setFirstPlaceText] = useState("");
     const [showFirstPlaceBadge, setShowFirstPlaceBadge] = useState(false);
     const firstPlaceAnimationStarted = useRef(false);
 
-    const ranking = useMemo(() => {
-        const baseRanking = Object.values(
-            answers.reduce<
-                Record<
-                    number,
-                    {
-                        participantId: number;
-                        displayName: string;
-                        matchedCount: number;
-                    }
-                >
-            >((acc, answer) => {
-                if (answer.participants.is_senior) return acc;
+    const ranking = useMemo<RankingItem[]>(() => {
+        const seniorAnswersByQuestionId = new Map<number, number>();
 
-                if (!acc[answer.participant_id]) {
-                    acc[answer.participant_id] = {
-                        participantId: answer.participant_id,
-                        displayName: answer.participants.display_name,
-                        matchedCount: 0,
-                    };
-                }
-
-                const seniorAnswer = answers.find(
-                    (a) =>
-                        a.question_id === answer.question_id &&
-                        a.participants.is_senior
-                );
-
-                if (seniorAnswer?.choice_id === answer.choice_id) {
-                    acc[answer.participant_id].matchedCount += 1;
-                }
-
-                return acc;
-            }, {})
-        ).sort((a, b) => b.matchedCount - a.matchedCount);
-
-        const groupedRanking: {
-            rank: number;
-            displayName: string;
-            matchedCount: number;
-        }[] = [];
-
-        baseRanking.forEach((item, index) => {
-            const prev = baseRanking[index - 1];
-            const rank =
-                prev && prev.matchedCount === item.matchedCount
-                    ? groupedRanking[groupedRanking.length - 1].rank
-                    : index + 1;
-
-            const existing = groupedRanking.find(
-                (r) => r.matchedCount === item.matchedCount
-            );
-
-            if (existing) {
-                existing.displayName += `, ${item.displayName}`;
-            } else {
-                groupedRanking.push({
-                    rank,
-                    displayName: item.displayName,
-                    matchedCount: item.matchedCount,
-                });
+        answers.forEach((answer) => {
+            if (answer.participants.is_senior) {
+                seniorAnswersByQuestionId.set(answer.question_id, answer.choice_id);
             }
         });
 
-        return groupedRanking.filter((r) => r.rank <= 3);
+        const participantMap = new Map<
+            number,
+            {
+                participantId: number;
+                displayName: string;
+                matchedCount: number;
+            }
+        >();
+
+        answers.forEach((answer) => {
+            if (answer.participants.is_senior) return;
+
+            if (!participantMap.has(answer.participant_id)) {
+                participantMap.set(answer.participant_id, {
+                    participantId: answer.participant_id,
+                    displayName: answer.participants.display_name,
+                    matchedCount: 0,
+                });
+            }
+
+            const seniorChoiceId = seniorAnswersByQuestionId.get(answer.question_id);
+
+            if (seniorChoiceId === answer.choice_id) {
+                participantMap.get(answer.participant_id)!.matchedCount += 1;
+            }
+        });
+
+        const sorted = Array.from(participantMap.values()).sort(
+            (a, b) => b.matchedCount - a.matchedCount
+        );
+
+        const groupedByScore = sorted.reduce<RankingItem[]>((acc, item) => {
+            const existing = acc.find((rank) => rank.matchedCount === item.matchedCount);
+
+            if (existing) {
+                existing.displayNames.push(item.displayName);
+                return acc;
+            }
+
+            acc.push({
+                rank: acc.length + 1,
+                displayNames: [item.displayName],
+                matchedCount: item.matchedCount,
+            });
+
+            return acc;
+        }, []);
+
+        return groupedByScore.filter((item) => item.rank <= 3);
     }, [answers]);
 
     const displayRanking = useMemo(() => {
-        return ranking.toReversed();
+        return [...ranking].reverse();
     }, [ranking]);
-
-    const [step, setStep] = useState(0);
 
     useEffect(() => {
         const timers = [
-            setTimeout(() => setStep(1), 500),   // 3位
-            setTimeout(() => setStep(2), 2000),  // 2位
-            setTimeout(() => setStep(3), 3500),  // 1位
-            setTimeout(() => setStep(4), 5200),  // 問題別結果
+            setTimeout(() => setStep(1), 500),
+            setTimeout(() => setStep(2), 2000),
+            setTimeout(() => setStep(3), 5500),
+            setTimeout(() => setStep(4), 8200),
         ];
 
         return () => timers.forEach(clearTimeout);
@@ -110,29 +109,26 @@ export const Result = () => {
 
         firstPlaceAnimationStarted.current = true;
 
+        const firstPlaceNameText = firstPlace.displayNames.join("、");
+
         let index = 0;
         let badgeTimer: ReturnType<typeof setTimeout>;
 
-        const timer = setTimeout(() => {
-            setFirstPlaceText("");
-            setShowFirstPlaceBadge(false);
+        const interval = setInterval(() => {
+            index += 1;
+            setFirstPlaceText(firstPlaceNameText.slice(0, index));
 
-            const interval = setInterval(() => {
-                index += 1;
-                setFirstPlaceText(firstPlace.displayName.slice(0, index));
+            if (index >= firstPlaceNameText.length) {
+                clearInterval(interval);
 
-                if (index >= firstPlace.displayName.length) {
-                    clearInterval(interval);
-
-                    badgeTimer = setTimeout(() => {
-                        setShowFirstPlaceBadge(true);
-                    }, 400);
-                }
-            }, 120);
-        }, 0);
+                badgeTimer = setTimeout(() => {
+                    setShowFirstPlaceBadge(true);
+                }, 30);
+            }
+        }, 30);
 
         return () => {
-            clearTimeout(timer);
+            clearInterval(interval);
             clearTimeout(badgeTimer);
         };
     }, [step, ranking]);
@@ -209,6 +205,7 @@ export const Result = () => {
 
             {displayRanking.map((rank, index) => {
                 const place = rank.rank;
+                const displayName = rank.displayNames.join("、");
 
                 return (
                     <Transition
@@ -229,9 +226,18 @@ export const Result = () => {
                                             {rank.matchedCount}問一致
                                         </Badge>
                                     ) : (
-                                        <Transition mounted={showFirstPlaceBadge} transition="pop" duration={500}>
+                                        <Transition
+                                            mounted={showFirstPlaceBadge}
+                                            transition="pop"
+                                            duration={500}
+                                        >
                                             {(badgeStyles) => (
-                                                <Badge size="xl" variant="light" color="yellow" style={badgeStyles}>
+                                                <Badge
+                                                    size="xl"
+                                                    variant="light"
+                                                    color="yellow"
+                                                    style={badgeStyles}
+                                                >
                                                     {rank.matchedCount}問一致
                                                 </Badge>
                                             )}
@@ -239,15 +245,20 @@ export const Result = () => {
                                     )}
                                 </Group>
 
-                                {place === 1 ?
-                                    (<Group>
-                                        <Text mt="sm" size="xl" fw={700}>{firstPlaceText}</Text>
-                                        <Text mt="sm" size="l" fw={30}>clone of hashimoto jin👑</Text>
-                                    </Group>) : (
+                                {place === 1 ? (
+                                    <Group>
                                         <Text mt="sm" size="xl" fw={700}>
-                                            {rank.displayName}
+                                            {firstPlaceText}
                                         </Text>
-                                    )}
+                                        <Text mt="sm" size="lg" fw={300}>
+                                            clone of hashimoto jin👑
+                                        </Text>
+                                    </Group>
+                                ) : (
+                                    <Text mt="sm" size="xl" fw={700}>
+                                        {displayName}
+                                    </Text>
+                                )}
                             </Card>
                         )}
                     </Transition>
@@ -258,16 +269,21 @@ export const Result = () => {
                 {(styles) => (
                     <Stack gap="lg" style={styles}>
                         <Text>みんなの回答</Text>
+
                         {groupedByQuestion.map((question) => (
                             <Card key={question.questionId} withBorder radius="md" p="lg">
                                 <Stack gap="sm">
                                     <Text fw={700}>{question.questionBody}</Text>
+
                                     <Group gap="xs">
                                         <Badge variant="light" color="blue">
                                             先輩: {question.seniorChoiceBody ?? "未回答"}
                                         </Badge>
 
-                                        <Badge variant="light" color={question.isMatched ? "green" : "red"}>
+                                        <Badge
+                                            variant="light"
+                                            color={question.isMatched ? "green" : "red"}
+                                        >
                                             あなた: {question.myChoiceBody ?? "未回答"}
                                         </Badge>
 
@@ -275,6 +291,7 @@ export const Result = () => {
                                             {question.isMatched ? "一致" : "不一致"}
                                         </Badge>
                                     </Group>
+
                                     <Accordion variant="contained" radius="md">
                                         {question.choices.map((choice) => (
                                             <Accordion.Item
@@ -284,7 +301,9 @@ export const Result = () => {
                                                 <Accordion.Control>
                                                     <Group justify="space-between" pr="md">
                                                         <Text>{choice.choiceBody}</Text>
-                                                        <Badge variant="light">{choice.count}人</Badge>
+                                                        <Badge variant="light">
+                                                            {choice.count}人
+                                                        </Badge>
                                                     </Group>
                                                 </Accordion.Control>
 

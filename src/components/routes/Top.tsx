@@ -10,8 +10,10 @@ export const Top = () => {
         <>
             <Stack mt={"30%"}>
                 <img src="/images/byebye_fight_logo.png"></img>
-                <Text fz={20} ta={"center"} c={"#3F88C5"} fw={"bold"}>仁さんの回答を当てろ！</Text>
-                <Text fz={20} ta={"center"} c={"#3F88C5"} fw={"bold"}>送別会シンクロテスト</Text>
+                <Stack gap={0.1}>
+                    <Text fz={18} ta={"center"} c={"#5f6a74"} fw={"bold"}>橋本仁に一番近いのは誰だ！？</Text>
+                    <Text fz={40} ta={"center"} c={"#ffae17"} fw={"bold"}>橋本王決定戦</Text>
+                </Stack>
                 {!loading && <React.Fragment>
                     {user ?
                         <>
